@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>MASTERMIND (1989 GCLISP Edition)</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --panel-2: #1e293b;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #22c55e;
+    --board-bg: #0f172a;
+    --row-active: rgba(56, 189, 248, 0.14);
+    --slot-empty: #1e293b;
+    --font-main: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --scanline: transparent;
+  }
+
+  body.cga {
+    --bg: #14120b;
+    --panel: #1d1a0f;
+    --panel-2: #2a2614;
+    --border: #8b8000;
+    --text: #ffff55;
+    --muted: #b8b844;
+    --accent: #55ffff;
+    --accent-2: #55ff55;
+    --board-bg: #8a8826;
+    --row-active: rgba(255, 255, 255, 0.22);
+    --slot-empty: #242416;
+    --font-main: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --scanline: repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 0, 0, 0.22) 3px,
+      rgba(0, 0, 0, 0.22) 4px
+    );
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-main);
+  }
+
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: var(--scanline);
+    z-index: 999;
+  }
+
+  .app {
+    height: 100dvh;
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  /* Top Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 5px 8px;
+    flex-shrink: 0;
+  }
+
+  .title-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 800;
+    font-size: 0.86rem;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+
+  .title-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: #ef4444;
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+  }
+
+  .top-controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+
+  select, button {
+    font-family: inherit;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 5px 8px;
+    cursor: pointer;
+    transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+  }
+
+  select:focus, button:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  button:active {
+    transform: scale(0.97);
+  }
+
+  .btn-primary {
+    background: var(--accent-2);
+    color: #052e16;
+    border-color: transparent;
+    font-weight: 800;
+  }
+
+  body.cga .btn-primary {
+    background: #55ff55;
+    color: #000;
+  }
+
+  /* Main Workspace */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 6px;
+  }
+
+  @media (max-width: 720px) and (orientation: portrait) {
+    .workspace {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1.35fr auto;
+    }
+  }
+
+  /* Board Card */
+  .board-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 0;
+  }
+
+  .secret-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 8px;
+    flex-shrink: 0;
+  }
+
+  .secret-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .secret-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+
+  .secret-pegs {
+    display: flex;
+    gap: 4px;
+  }
+
+  .secret-peg {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--slot-empty);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+
+  .secret-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .turns-pill {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  /* Guess Grid */
+  .grid-wrap {
+    flex: 1;
+    min-height: 0;
+    background: var(--board-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 3px;
+  }
+
+  .board-row {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 24px 1fr auto;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 5px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+  }
+
+  .board-row.active {
+    background: var(--row-active);
+    border-color: var(--accent);
+  }
+
+  .row-num {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  body.cga .row-num {
+    color: #111;
+  }
+
+  .board-row.active .row-num {
+    color: var(--accent);
+  }
+
+  body.cga .board-row.active .row-num {
+    color: #fff;
+  }
+
+  .guess-slots {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(26px, 42px));
+    justify-content: center;
+    gap: 5px;
+    height: 100%;
+    align-items: center;
+  }
+
+  .peg-slot {
+    width: 100%;
+    height: 100%;
+    max-height: 34px;
+    min-height: 22px;
+    border-radius: 6px;
+    border: 1.5px solid rgba(148, 163, 184, 0.35);
+    background: var(--slot-empty);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .peg-slot.selected {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    border-color: #fff;
+  }
+
+  /* 4 Explicit Clue Boxes */
+  .clue-slots {
+    display: grid;
+    grid-template-columns: repeat(4, 21px);
+    gap: 3px;
+    align-items: center;
+    justify-content: end;
+    flex-shrink: 0;
+  }
+
+  .clue-box {
+    width: 21px;
+    height: 21px;
+    border-radius: 4px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(15, 23, 42, 0.65);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-transform: lowercase;
+  }
+
+  body.cga .clue-box {
+    background: #1c1c10;
+    border-color: #3a3a20;
+    color: #9e9e5e;
+  }
+
+  .clue-box.c {
+    background: #16a34a;
+    border-color: #4ade80;
+    color: #ffffff;
+  }
+
+  body.cga .clue-box.c {
+    background: #00aa00;
+    border-color: #55ff55;
+    color: #ffff55;
+  }
+
+  .clue-box.w {
+    background: #d97706;
+    border-color: #fbbf24;
+    color: #ffffff;
+  }
+
+  body.cga .clue-box.w {
+    background: #aa5500;
+    border-color: #ffff55;
+    color: #ffffff;
+  }
+
+  .clue-box.n {
+    background: #1e293b;
+    border-color: #475569;
+    color: #94a3b8;
+  }
+
+  body.cga .clue-box.n {
+    background: #18180c;
+    border-color: #4a4a28;
+    color: #b8b868;
+  }
+
+  /* Control Panel */
+  .controls-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 0;
+  }
+
+  .ctrl-section {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ctrl-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+
+  .slot-btns {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+
+  .slot-btn {
+    padding: 6px 4px;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+  }
+
+  .slot-btn.active {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.18);
+    color: var(--accent);
+  }
+
+  .palette-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+
+  .swatch-btn {
+    padding: 7px 5px;
+    border-radius: 7px;
+    border: 1.5px solid rgba(255, 255, 255, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.75rem;
+    font-weight: 800;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  }
+
+  .swatch-key {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.35);
+  }
+
+  .action-row {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: 6px;
+  }
+
+  .btn-mark {
+    background: linear-gradient(135deg, #2563eb, #0284c7);
+    color: #fff;
+    border-color: #38bdf8;
+    padding: 8px 6px;
+    font-size: 0.82rem;
+    font-weight: 800;
+  }
+
+  body.cga .btn-mark {
+    background: #00aaaa;
+    color: #ffff55;
+    border-color: #55ffff;
+  }
+
+  .legend-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 0.68rem;
+    color: var(--muted);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 7px;
+  }
+
+  .legend-bar strong {
+    color: var(--text);
+  }
+
+  /* Colour Definitions */
+  .col-B { background-color: #2563eb !important; color: #ffffff !important; }
+  .col-G { background-color: #16a34a !important; color: #ffffff !important; }
+  .col-C { background-color: #06b6d4 !important; color: #082f49 !important; text-shadow: none !important; }
+  .col-R { background-color: #dc2626 !important; color: #ffffff !important; }
+  .col-M { background-color: #c026d3 !important; color: #ffffff !important; }
+  .col-A { background-color: #b45309 !important; color: #ffffff !important; }
+  .col-W { background-color: #f8fafc !important; color: #0f172a !important; text-shadow: none !important; }
+  .col-Y { background-color: #eab308 !important; color: #0f172a !important; text-shadow: none !important; }
+
+  body.cga .col-B { background-color: #0000aa !important; color: #ffffff !important; }
+  body.cga .col-G { background-color: #00aa00 !important; color: #ffffff !important; }
+  body.cga .col-C { background-color: #00aaaa !important; color: #000000 !important; }
+  body.cga .col-R { background-color: #aa0000 !important; color: #ffffff !important; }
+  body.cga .col-M { background-color: #aa00aa !important; color: #ffffff !important; }
+  body.cga .col-A { background-color: #aa5500 !important; color: #ffffff !important; }
+  body.cga .col-W { background-color: #ffffff !important; color: #000000 !important; }
+  body.cga .col-Y { background-color: #ffff55 !important; color: #000000 !important; }
+
+  /* Result Overlay Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.78);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 50;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .modal-box {
+    max-width: 420px;
+    width: 100%;
+    background: var(--panel);
+    border: 2px solid var(--accent);
+    border-radius: 12px;
+    padding: 18px;
+    text-align: center;
+    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.6);
+  }
+
+  body.cga .modal-box {
+    background: #0000aa;
+    border-color: #55ffff;
+    color: #ffffff;
+  }
+
+  .modal-title {
+    font-size: 1.05rem;
+    font-weight: 800;
+    margin: 0 0 8px;
+    color: var(--accent);
+  }
+
+  body.cga .modal-title {
+    color: #ffff55;
+  }
+
+  .modal-msg {
+    font-size: 0.92rem;
+    line-height: 1.45;
+    margin: 0 0 14px;
+  }
+
+  .modal-secret {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="title-badge">
+      <span class="title-dot"></span>
+      <span>MASTERMIND</span>
+    </div>
+    <div class="top-controls">
+      <select id="levelSelect" aria-label="Difficulty Level"></select>
+      <button id="themeBtn" type="button" title="Switch Modern / Amstrad CGA Mode">CGA Mode</button>
+      <button id="newGameBtn" class="btn-primary" type="button">New Game</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="board-card" aria-label="Game Board">
+      <div class="secret-bar">
+        <div class="secret-left">
+          <span class="secret-label">SECRET</span>
+          <div class="secret-pegs" id="secretPegs"></div>
+          <button id="peekBtn" type="button" style="padding:2px 6px;font-size:0.7rem;">Peek</button>
+        </div>
+        <div class="secret-right">
+          <span class="turns-pill" id="turnsLabel">9 left</span>
+        </div>
+      </div>
+
+      <div class="grid-wrap" id="boardGrid"></div>
+    </section>
+
+    <aside class="controls-card" aria-label="Controls">
+      <div class="ctrl-section">
+        <div class="ctrl-header">
+          <span>SLOT (POS 1–4)</span>
+          <span id="rowStatus">Row 1 • Positional clues</span>
+        </div>
+        <div class="slot-btns" id="slotBtns">
+          <button type="button" class="slot-btn active" data-slot="0">P1</button>
+          <button type="button" class="slot-btn" data-slot="1">P2</button>
+          <button type="button" class="slot-btn" data-slot="2">P3</button>
+          <button type="button" class="slot-btn" data-slot="3">P4</button>
+        </div>
+      </div>
+
+      <div class="ctrl-section">
+        <div class="ctrl-header">
+          <span>COLOUR (COL)</span>
+          <span>Tap or press key</span>
+        </div>
+        <div class="palette-grid" id="paletteGrid"></div>
+      </div>
+
+      <div class="action-row">
+        <button type="button" id="clearBtn">Clear (FIN)</button>
+        <button type="button" id="markBtn" class="btn-mark">Mark Row (MRK) ↵</button>
+      </div>
+
+      <div class="legend-bar">
+        <span><strong>c</strong> = exact</span>
+        <span><strong>w</strong> = wrong slot</span>
+        <span><strong>n</strong> = none</span>
+        <span id="clueOrderTag">Order: exact slot</span>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div class="modal-backdrop" id="resultModal" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <h2 class="modal-title" id="modalTitle">Result</h2>
+    <p class="modal-msg" id="modalMsg"></p>
+    <div class="modal-secret" id="modalSecret"></div>
+    <button type="button" id="modalRestartBtn" class="btn-primary" style="padding:8px 16px;font-size:0.86rem;">
+      Play Again (Enter)
+    </button>
+  </div>
+</div>
+
+<script>
+(function () {
+  const COLOURS = [
+    { code: 'B', name: 'Blue' },
+    { code: 'G', name: 'Green' },
+    { code: 'C', name: 'Cyan' },
+    { code: 'R', name: 'Red' },
+    { code: 'M', name: 'Magenta' },
+    { code: 'A', name: 'Amber' },
+    { code: 'W', name: 'White' },
+    { code: 'Y', name: 'Yellow' }
+  ];
+
+  // Authentic 15-level progression from TEMP2.LSP
+  const LEVELS = [
+    { level: 1,  rows: 9, scramble: false },
+    { level: 2,  rows: 9, scramble: true  },
+    { level: 3,  rows: 8, scramble: false },
+    { level: 4,  rows: 8, scramble: true  },
+    { level: 5,  rows: 7, scramble: false },
+    { level: 6,  rows: 7, scramble: true  },
+    { level: 7,  rows: 6, scramble: false },
+    { level: 8,  rows: 6, scramble: true  },
+    { level: 9,  rows: 5, scramble: false },
+    { level: 10, rows: 5, scramble: true  },
+    { level: 11, rows: 7, scramble: true  },
+    { level: 12, rows: 6, scramble: true  },
+    { level: 13, rows: 6, scramble: true  },
+    { level: 14, rows: 5, scramble: true  },
+    { level: 15, rows: 5, scramble: true  }
+  ];
+
+  let state = {
+    levelIdx: 0,
+    secret: [],
+    guesses: [],
+    clues: [],
+    currentRow: 0,
+    selectedSlot: 0,
+    peek: false,
+    gameOver: false,
+    cga: false
+  };
+
+  const levelSelect = document.getElementById('levelSelect');
+  const themeBtn = document.getElementById('themeBtn');
+  const newGameBtn = document.getElementById('newGameBtn');
+  const secretPegs = document.getElementById('secretPegs');
+  const peekBtn = document.getElementById('peekBtn');
+  const turnsLabel = document.getElementById('turnsLabel');
+  const boardGrid = document.getElementById('boardGrid');
+  const rowStatus = document.getElementById('rowStatus');
+  const slotBtns = document.getElementById('slotBtns');
+  const paletteGrid = document.getElementById('paletteGrid');
+  const clearBtn = document.getElementById('clearBtn');
+  const markBtn = document.getElementById('markBtn');
+  const clueOrderTag = document.getElementById('clueOrderTag');
+  const resultModal = document.getElementById('resultModal');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalMsg = document.getElementById('modalMsg');
+  const modalSecret = document.getElementById('modalSecret');
+  const modalRestartBtn = document.getElementById('modalRestartBtn');
+
+  function populateLevels() {
+    levelSelect.innerHTML = '';
+    LEVELS.forEach((cfg, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = `Lv ${cfg.level} (${cfg.rows}r${cfg.scramble ? '•mix' : ''})`;
+      levelSelect.appendChild(opt);
+    });
+  }
+
+  function buildPalette() {
+    paletteGrid.innerHTML = '';
+    COLOURS.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `swatch-btn col-${c.code}`;
+      btn.innerHTML = `<span>${c.name}</span><span class="swatch-key">${c.code}</span>`;
+      btn.addEventListener('click', () => placeColour(c.code));
+      paletteGrid.appendChild(btn);
+    });
+  }
+
+  function generateSecret() {
+    const code = [];
+    for (let i = 0; i < 4; i++) {
+      const idx = Math.floor(Math.random() * COLOURS.length);
+      code.push(COLOURS[idx].code);
+    }
+    return code;
+  }
+
+  // Faithful two-pass get-mark / get-mark2 scoring algorithm
+  function scoreGuess(secret, guess, scramble) {
+    const result = ['n', 'n', 'n', 'n'];
+    const secretUsed = [false, false, false, false];
+    const guessUsed = [false, false, false, false];
+
+    // Pass 1: exact colour + position ('c')
+    for (let i = 0; i < 4; i++) {
+      if (guess[i] === secret[i]) {
+        result[i] = 'c';
+        secretUsed[i] = true;
+        guessUsed[i] = true;
+      }
+    }
+
+    // Pass 2: right colour, wrong position ('w')
+    for (let i = 0; i < 4; i++) {
+      if (guessUsed[i]) continue;
+      for (let j = 0; j < 4; j++) {
+        if (!secretUsed[j] && guess[i] === secret[j]) {
+          result[i] = 'w';
+          secretUsed[j] = true;
+          guessUsed[i] = true;
+          break;
+        }
+      }
+    }
+
+    if (scramble) {
+      for (let i = result.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [result[i], result[j]] = [result[j], result[i]];
+      }
+    }
+
+    return result;
+  }
+
+  function initGame() {
+    const cfg = LEVELS[state.levelIdx];
+    state.secret = generateSecret();
+    state.guesses = Array.from({ length: cfg.rows }, () => [null, null, null, null]);
+    state.clues = Array.from({ length: cfg.rows }, () => [null, null, null, null]);
+    state.currentRow = 0;
+    state.selectedSlot = 0;
+    state.peek = false;
+    state.gameOver = false;
+    resultModal.classList.remove('open');
+    render();
+  }
+
+  function placeColour(code) {
+    if (state.gameOver) return;
+    state.guesses[state.currentRow][state.selectedSlot] = code;
+    if (state.selectedSlot < 3) {
+      state.selectedSlot += 1;
+    }
+    render();
+  }
+
+  function clearCurrentRow() {
+    if (state.gameOver) return;
+    state.guesses[state.currentRow] = [null, null, null, null];
+    state.selectedSlot = 0;
+    render();
+  }
+
+  function markCurrentRow() {
+    if (state.gameOver) return;
+    const guess = state.guesses[state.currentRow];
+    if (guess.some((cell) => !cell)) {
+      rowStatus.textContent = `Row ${state.currentRow + 1} • Fill all 4 slots first`;
+      return;
+    }
+
+    const cfg = LEVELS[state.levelIdx];
+    const clues = scoreGuess(state.secret, guess, cfg.scramble);
+    state.clues[state.currentRow] = clues;
+
+    const won = clues.every((c) => c === 'c') && guess.every((g, i) => g === state.secret[i]);
+
+    if (won) {
+      state.gameOver = true;
+      state.peek = true;
+      render();
+      showModal(
+        'Victory!',
+        'Congratulations you did it. Try again and see if you can do better.'
+      );
+      return;
+    }
+
+    if (state.currentRow + 1 >= cfg.rows) {
+      state.gameOver = true;
+      state.peek = true;
+      render();
+      showModal(
+        'Game Over',
+        'Hard luck try again.'
+      );
+      return;
+    }
+
+    state.currentRow += 1;
+    state.selectedSlot = 0;
+    render();
+  }
+
+  function showModal(title, message) {
+    modalTitle.textContent = title;
+    modalMsg.textContent = message;
+    modalSecret.innerHTML = '';
+    state.secret.forEach((code) => {
+      const peg = document.createElement('div');
+      peg.className = `secret-peg col-${code}`;
+      peg.textContent = code;
+      modalSecret.appendChild(peg);
+    });
+    resultModal.classList.add('open');
+  }
+
+  function render() {
+    const cfg = LEVELS[state.levelIdx];
+    const remaining = Math.max(0, cfg.rows - state.currentRow);
+    turnsLabel.textContent = `${remaining} left`;
+    peekBtn.textContent = state.peek ? 'Hide' : 'Peek';
+    rowStatus.textContent = `Row ${state.currentRow + 1}/${cfg.rows} • Slot P${state.selectedSlot + 1}`;
+    clueOrderTag.textContent = cfg.scramble ? 'Order: scrambled' : 'Order: exact slot';
+
+    // Secret pegs
+    secretPegs.innerHTML = '';
+    for (let i = 0; i < 4; i++) {
+      const peg = document.createElement('div');
+      const code = state.secret[i];
+      if (state.peek || state.gameOver) {
+        peg.className = `secret-peg col-${code}`;
+        peg.textContent = code;
+      } else {
+        peg.className = 'secret-peg';
+        peg.textContent = '?';
+      }
+      secretPegs.appendChild(peg);
+    }
+
+    // Slot buttons highlight
+    Array.from(slotBtns.querySelectorAll('.slot-btn')).forEach((btn) => {
+      const idx = Number(btn.dataset.slot);
+      btn.classList.toggle('active', idx === state.selectedSlot && !state.gameOver);
+    });
+
+    // Guess grid
+    boardGrid.innerHTML = '';
+    for (let r = 0; r < cfg.rows; r++) {
+      const isCurrent = r === state.currentRow && !state.gameOver;
+      const rowEl = document.createElement('div');
+      rowEl.className = `board-row${isCurrent ? ' active' : ''}`;
+
+      const numEl = document.createElement('div');
+      numEl.className = 'row-num';
+      numEl.textContent = isCurrent ? `▶${r + 1}` : `${r + 1}`;
+      rowEl.appendChild(numEl);
+
+      const slotsWrap = document.createElement('div');
+      slotsWrap.className = 'guess-slots';
+      for (let s = 0; s < 4; s++) {
+        const val = state.guesses[r][s];
+        const slotEl = document.createElement('div');
+        slotEl.className = `peg-slot${val ? ` col-${val}` : ''}${isCurrent && s === state.selectedSlot ? ' selected' : ''}`;
+        slotEl.textContent = val || (isCurrent ? `${s + 1}` : '·');
+        if (isCurrent) {
+          slotEl.addEventListener('click', () => {
+            state.selectedSlot = s;
+            render();
+          });
+        }
+        slotsWrap.appendChild(slotEl);
+      }
+      rowEl.appendChild(slotsWrap);
+
+      const cluesWrap = document.createElement('div');
+      cluesWrap.className = 'clue-slots';
+      for (let c = 0; c < 4; c++) {
+        const mark = state.clues[r][c];
+        const clueEl = document.createElement('div');
+        clueEl.className = `clue-box${mark ? ` ${mark}` : ''}`;
+        clueEl.textContent = mark || '·';
+        cluesWrap.appendChild(clueEl);
+      }
+      rowEl.appendChild(cluesWrap);
+
+      boardGrid.appendChild(rowEl);
+    }
+  }
+
+  // Event listeners
+  levelSelect.addEventListener('change', (e) => {
+    state.levelIdx = Number(e.target.value);
+    initGame();
+  });
+
+  themeBtn.addEventListener('click', () => {
+    state.cga = !state.cga;
+    document.body.classList.toggle('cga', state.cga);
+    themeBtn.textContent = state.cga ? 'Modern' : 'CGA Mode';
+  });
+
+  newGameBtn.addEventListener('click', initGame);
+
+  peekBtn.addEventListener('click', () => {
+    state.peek = !state.peek;
+    render();
+  });
+
+  Array.from(slotBtns.querySelectorAll('.slot-btn')).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state.gameOver) return;
+      state.selectedSlot = Number(btn.dataset.slot);
+      render();
+    });
+  });
+
+  clearBtn.addEventListener('click', clearCurrentRow);
+  markBtn.addEventListener('click', markCurrentRow);
+  modalRestartBtn.addEventListener('click', initGame);
+
+  document.addEventListener('keydown', (e) => {
+    if (resultModal.classList.contains('open')) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        initGame();
+      }
+      return;
+    }
+
+    const key = e.key.toUpperCase();
+    if (['1', '2', '3', '4'].includes(key)) {
+      state.selectedSlot = Number(key) - 1;
+      render();
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      state.selectedSlot = (state.selectedSlot + 3) % 4;
+      render();
+      return;
+    }
+    if (e.key === 'ArrowRight') {
+      state.selectedSlot = (state.selectedSlot + 1) % 4;
+      render();
+      return;
+    }
+    if (COLOURS.some((c) => c.code === key)) {
+      placeColour(key);
+      return;
+    }
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      state.guesses[state.currentRow][state.selectedSlot] = null;
+      render();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      markCurrentRow();
+    }
+  });
+
+  populateLevels();
+  buildPalette();
+  initGame();
+})();
+</script>
+</body>
+</html>
